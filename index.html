@@ -47,6 +47,7 @@ details li{margin:3px 0}
 .pagehdr{font-size:13px;color:#555;margin-top:8px}
 .sheet{width:210mm;height:297mm;background:#fff;position:relative;overflow:hidden;box-shadow:0 2px 10px rgba(0,0,0,.25);flex:none;-webkit-print-color-adjust:exact;print-color-adjust:exact}
 #preview .sheet{zoom:var(--z,.6)}
+.scaler{position:absolute;width:210mm;height:297mm;transform-origin:0 0}
 .slot{position:absolute;overflow:hidden;cursor:pointer}
 .outl .slot{outline:.3mm dashed #9ab}
 #preview .slot.sel{outline:.8mm solid #e67e22}
@@ -122,7 +123,19 @@ details li{margin:3px 0}
     <label>Przesunięcie w prawo [mm]<input type="number" step="0.1" data-s="offX"></label>
     <label>Przesunięcie w dół [mm]<input type="number" step="0.1" data-s="offY"></label>
   </div>
-  <p class="hint">Minus = w lewo / w górę. Najpierw wydrukuj stronę testową na zwykłej kartce.</p>
+  <div class="grid2">
+    <label>Skala poziomo [%]<input type="number" step="0.01" data-s="kx"></label>
+    <label>Skala pionowo [%]<input type="number" step="0.01" data-s="ky"></label>
+  </div>
+  <div style="background:#fff6ec;border:1px solid #f0c9a0;border-radius:5px;padding:6px 8px;margin:6px 0">
+    <div class="hint" style="margin-top:0">Zmierz suwmiarką ramkę naklejki <b>na wydruku testowym</b> i wpisz:</div>
+    <div class="grid2">
+      <label>Zmierzona szerokość [mm]<input type="number" step="0.01" id="measW"></label>
+      <label>Zmierzona wysokość [mm]<input type="number" step="0.01" id="measH"></label>
+    </div>
+    <div class="row"><button onclick="calcScale()">🧮 Przelicz skalę</button></div>
+  </div>
+  <p class="hint">Przesunięcie: minus = w lewo / w górę. Najpierw wydrukuj stronę testową na zwykłej kartce.</p>
   <div class="row"><button onclick="printTest()">📏 Drukuj stronę testową</button></div>
   <details>
     <summary>Jak użyć strony testowej?</summary>
@@ -215,7 +228,7 @@ details li{margin:3px 0}
 <div id="toast"></div>
 
 <script>
-const VER = 'v1.01';
+const VER = 'v1.02';
 document.getElementById('ver').textContent = VER;
 
 const PRESETS = {
@@ -234,7 +247,7 @@ function defLabel(){
 function defState(){
   const p = PRESETS.L4744REV;
   return {name:'naklejki', preset:'L4744REV',
-    sheet:{w:p.w,h:p.h,cols:p.cols,rows:p.rows,top:p.top,left:p.left,gapX:p.gapX,gapY:p.gapY,radius:p.radius,offX:0,offY:0},
+    sheet:{w:p.w,h:p.h,cols:p.cols,rows:p.rows,top:p.top,left:p.left,gapX:p.gapX,gapY:p.gapY,radius:p.radius,offX:0,offY:0,kx:100,ky:100},
     start:1, labels:[defLabel()], sel:0, outl:true, printOutl:false, zoom:0.6};
 }
 
@@ -348,7 +361,7 @@ function labHTML(L, n){
 
 function slotPos(k){
   const sh = S.sheet, r = Math.floor(k / sh.cols), c = k % sh.cols;
-  return {x: sh.left + sh.offX + c*(sh.w + sh.gapX), y: sh.top + sh.offY + r*(sh.h + sh.gapY)};
+  return {x: sh.left + c*(sh.w + sh.gapX), y: sh.top + r*(sh.h + sh.gapY)};
 }
 
 /* ---------- podgląd ---------- */
@@ -364,7 +377,7 @@ function render(){
   let h = '';
   for(let p = 0; p < pages; p++){
     h += `<div class="pagehdr">Arkusz ${p+1} z ${pages}</div>`;
-    h += `<div class="sheet${S.outl?' outl':''}${S.printOutl?' printOutl':''}">`;
+    h += `<div class="sheet${S.outl?' outl':''}${S.printOutl?' printOutl':''}"><div class="scaler" style="${scalerStyle()}">`;
     for(let k = 0; k < per; k++){
       const g = p*per + k, idx = g - start;
       const it = (idx >= 0 && idx < list.length) ? list[idx] : null;
@@ -373,7 +386,7 @@ function render(){
            `style="left:${x}mm;top:${y}mm;width:${sh.w}mm;height:${sh.h}mm;border-radius:${sh.radius}mm">` +
            (it ? labHTML(S.labels[it.li], it.n) : '') + '</div>';
     }
-    h += '</div>';
+    h += '</div></div>';
   }
   pv.innerHTML = h;
 }
@@ -385,7 +398,7 @@ document.getElementById('preview').addEventListener('click', e => {
 function testPage(){
   const sh = S.sheet, per = sh.cols * sh.rows;
   let s = `<svg xmlns="http://www.w3.org/2000/svg" width="210mm" height="297mm" viewBox="0 0 210 297" font-family="Arial">`;
-  s += `<g transform="translate(${sh.offX} ${sh.offY})">`;
+  s += `<g>`;
   for(let k = 0; k < per; k++){
     const r = Math.floor(k / sh.cols), c = k % sh.cols;
     const x = sh.left + c*(sh.w + sh.gapX), y = sh.top + r*(sh.h + sh.gapY);
@@ -410,9 +423,24 @@ function testPage(){
     const len = i % 10 === 0 ? 4 : (i % 5 === 0 ? 2.5 : 1.5);
     s += `<line x1="${vx}" y1="${vy+i}" x2="${vx+len}" y2="${vy+i}" stroke="#c00" stroke-width="0.15"/>`;
   }
-  s += `<text x="105" y="292" font-size="3" text-anchor="middle">Naklejki – strona testowa · przesunięcie: prawo ${sh.offX} mm, dół ${sh.offY} mm · autor Adam Bryks 2026 · ${VER}</text>`;
+  s += `<text x="105" y="292" font-size="3" text-anchor="middle">Naklejki – strona testowa · przesunięcie: prawo ${sh.offX} mm, dół ${sh.offY} mm · skala ${sh.kx}% × ${sh.ky}% · autor Adam Bryks 2026 · ${VER}</text>`;
   s += '</g></svg>';
-  return `<div class="sheet">${s}</div>`;
+  return `<div class="sheet"><div class="scaler" style="${scalerStyle()}">${s}</div></div>`;
+}
+
+function scalerStyle(){
+  const sh = S.sheet;
+  return `left:${sh.offX}mm;top:${sh.offY}mm;transform:scale(${(sh.kx||100)/100},${(sh.ky||100)/100})`;
+}
+function calcScale(){
+  const sh = S.sheet;
+  const mw = parseFloat(document.getElementById('measW').value), mh = parseFloat(document.getElementById('measH').value);
+  if(!(mw > 0) && !(mh > 0)){ alert('Wpisz zmierzoną szerokość i/lub wysokość ramki.'); return; }
+  if(mw > 0) sh.kx = Math.round(sh.kx * sh.w / mw * 100) / 100;
+  if(mh > 0) sh.ky = Math.round(sh.ky * sh.h / mh * 100) / 100;
+  document.getElementById('measW').value = ''; document.getElementById('measH').value = '';
+  fillSheet(); render(); save();
+  toast(`Nowa skala: ${sh.kx}% × ${sh.ky}% – wydrukuj stronę testową jeszcze raz`);
 }
 
 /* ---------- panel ---------- */
@@ -476,7 +504,7 @@ document.getElementById('panel').addEventListener('input', e => {
   } else if(el.dataset.s){
     const v = parseFloat(el.value); if(isNaN(v)) return;
     S.sheet[el.dataset.s] = (el.dataset.s === 'cols' || el.dataset.s === 'rows') ? Math.max(1, Math.round(v)) : v;
-    if(!['offX','offY'].includes(el.dataset.s)){ S.preset = 'custom'; document.getElementById('preset').value = 'custom'; }
+    if(!['offX','offY','kx','ky'].includes(el.dataset.s)){ S.preset = 'custom'; document.getElementById('preset').value = 'custom'; }
     renderStart(); render(); save();
   }
 });
