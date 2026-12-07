@@ -42,6 +42,8 @@ button.big:hover{background:#d35400}
 #list .it{display:flex;gap:6px;align-items:center;padding:4px 6px;border-bottom:1px solid #eee;cursor:pointer}
 #list .it:hover{background:#fafafa}
 #list .it.on{background:#ffe9d6}
+#list .it.multi{background:#fff3e6;box-shadow:inset 3px 0 0 #e67e22}
+#list .it.on{box-shadow:inset 3px 0 0 #e67e22}
 #list .it.zero .nm{color:#aaa;text-decoration:line-through}
 #list .it .nr{width:22px;color:#999;font-size:12px}
 #list .it .nm{flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -180,11 +182,11 @@ details li{margin:3px 0}
     <button onclick="moveLabel(1)">▼</button>
   </div>
   <div class="row">
-    <button onclick="onlySel()" title="zaznaczona = 1 szt., wszystkie inne = 0">🎯 Tylko zaznaczona</button>
+    <button onclick="onlySel()" title="zaznaczone = drukuj, wszystkie inne = 0">🎯 Tylko zaznaczone</button>
     <button onclick="setAll(1)">Wszystkie 1</button>
     <button onclick="setAll(0)">Wszystkie 0</button>
   </div>
-  <p class="hint">Liczba po prawej = ile sztuk tej naklejki wydrukować (0 = nie drukuj, naklejka zostaje w projekcie).</p>
+  <p class="hint"><b>Strg + klik</b> = zaznacz kilka naklejek, <b>Shift + klik</b> = zaznacz od–do.<br>Liczba po prawej = ile sztuk tej naklejki wydrukować (0 = nie drukuj, naklejka zostaje w projekcie).</p>
 
   <h2>5. Edycja zaznaczonej naklejki</h2>
   <label class="hint">Linie tekstu – każda linia ma swoją wielkość, pogrubienie i kolor.<br>W tekście możesz wpisać <b>{n}</b> = kolejny numer, <b>{data}</b> = dzisiejsza data.</label>
@@ -252,7 +254,7 @@ details li{margin:3px 0}
 <div id="toast"></div>
 
 <script>
-const VER = 'v1.07';
+const VER = 'v1.08';
 document.getElementById('ver').textContent = VER;
 
 const PRESETS = {
@@ -344,6 +346,7 @@ function loadText(t){
     S = fixState(o);
     if(!o.sheet && pr && pr.w) ['w','h','cols','rows','top','left','gapX','gapY','radius','split'].forEach(x => S.sheet[x] = pr[x]);
     Object.assign(S.sheet, cal);
+    multi = new Set([S.sel]);
     fillAll(); changed(); toast('Wczytano projekt: ' + S.name);
   }
   catch(e){ alert('To nie jest plik projektu naklejek.'); }
@@ -451,7 +454,7 @@ function render(){
 }
 document.getElementById('preview').addEventListener('click', e => {
   const s = e.target.closest('.slot'); if(!s) return;
-  const li = +s.dataset.li; if(li >= 0){ S.sel = li; fillEditor(); renderList(); render(); save(); }
+  const li = +s.dataset.li; if(li >= 0) pickLabel(li, e);
 });
 
 function testPage(){
@@ -512,15 +515,28 @@ function resetKorekta(){
 function renderList(){
   document.getElementById('list').innerHTML = S.labels.map((L, i) => {
     const first = L.lines.filter(x => x.typ !== 'pasek').map(x => [x.t, x.t2].filter(Boolean).join(' ')).filter(x => x.trim()).join(' · ') || (L.qr ? 'QR: ' + L.qr : (L.img ? '(obrazek)' : '(pusta)'));
-    return `<div class="it${i === S.sel ? ' on' : ''}${L.copies > 0 ? '' : ' zero'}" data-i="${i}"><span class="nr">${i+1}.</span>` +
+    return `<div class="it${i === S.sel ? ' on' : (multi.has(i) ? ' multi' : '')}${L.copies > 0 ? '' : ' zero'}" data-i="${i}"><span class="nr">${i+1}.</span>` +
            `<span class="nm">${esc(first)}</span><input type="number" min="0" max="999" value="${L.copies}" data-copies="${i}" title="ile sztuk"> szt.</div>`;
   }).join('');
 }
 document.getElementById('list').addEventListener('click', e => {
   if(e.target.dataset.copies !== undefined) return;
   const it = e.target.closest('.it'); if(!it) return;
-  S.sel = +it.dataset.i; fillEditor(); renderList(); render(); save();
+  pickLabel(+it.dataset.i, e);
 });
+// zaznaczanie: klik = jedna, Strg+klik = dodaj/usuń, Shift+klik = zakres
+let multi = new Set([S.sel]);
+function pickLabel(i, e){
+  if(e && (e.ctrlKey || e.metaKey)){
+    if(multi.has(i) && multi.size > 1){ multi.delete(i); if(S.sel === i) S.sel = [...multi][0]; }
+    else { multi.add(i); S.sel = i; }
+  } else if(e && e.shiftKey){
+    const a = Math.min(S.sel, i), b = Math.max(S.sel, i);
+    for(let k = a; k <= b; k++) multi.add(k);
+    S.sel = i;
+  } else { multi = new Set([i]); S.sel = i; }
+  fillEditor(); renderList(); render(); save();
+}
 document.getElementById('list').addEventListener('input', e => {
   const i = e.target.dataset.copies; if(i === undefined) return;
   S.labels[+i].copies = Math.max(0, parseInt(e.target.value) || 0); render(); renderStart(); save();
@@ -613,7 +629,7 @@ function fillAll(){
   document.getElementById('outl').checked = S.outl;
   document.getElementById('printOutl').checked = S.printOutl;
 }
-function changed(){ renderList(); renderStart(); render(); save(); }
+function changed(){ multi = new Set([...multi].filter(i => i < S.labels.length)); if(!multi.size) multi.add(S.sel); renderList(); renderStart(); render(); save(); }
 
 document.getElementById('panel').addEventListener('input', e => {
   const el = e.target;
@@ -642,19 +658,21 @@ function applyPreset(k){
   fillSheet(); renderStart(); render(); save();
 }
 
-function addLabel(){ const n = defLabel(); STYLE_KEYS.forEach(k => n[k] = cur()[k]); n.lines = [{t:'',sz:'n',b:false,c:''}]; S.labels.push(n); S.sel = S.labels.length - 1; fillEditor(); changed(); }
-function dupLabel(){ S.labels.splice(S.sel + 1, 0, JSON.parse(JSON.stringify(cur()))); S.sel++; fillEditor(); changed(); }
+function addLabel(){ const n = defLabel(); STYLE_KEYS.forEach(k => n[k] = cur()[k]); n.lines = [{t:'',sz:'n',b:false,c:''}]; S.labels.push(n); S.sel = S.labels.length - 1; resetMulti(); fillEditor(); changed(); }
+function dupLabel(){ S.labels.splice(S.sel + 1, 0, JSON.parse(JSON.stringify(cur()))); S.sel++; resetMulti(); fillEditor(); changed(); }
+function resetMulti(){ multi = new Set([S.sel]); }
 function delLabel(){
   if(S.labels.length === 1){ S.labels[0] = defLabel(); }
   else { if(!confirm('Usunąć tę naklejkę?')) return; S.labels.splice(S.sel, 1); S.sel = Math.max(0, S.sel - 1); }
+  resetMulti();
   fillEditor(); changed();
 }
 function moveLabel(d){
   const j = S.sel + d; if(j < 0 || j >= S.labels.length) return;
-  [S.labels[S.sel], S.labels[j]] = [S.labels[j], S.labels[S.sel]]; S.sel = j; changed();
+  [S.labels[S.sel], S.labels[j]] = [S.labels[j], S.labels[S.sel]]; S.sel = j; resetMulti(); changed();
 }
 function setAll(v){ S.labels.forEach(L => L.copies = v); changed(); }
-function onlySel(){ S.labels.forEach((L, i) => L.copies = (i === S.sel ? 1 : 0)); changed(); toast('Drukuję tylko zaznaczoną naklejkę'); }
+function onlySel(){ multi.add(S.sel); S.labels.forEach((L, i) => L.copies = (multi.has(i) ? Math.max(1, L.copies) : 0)); changed(); toast('Do druku: ' + multi.size + ' zaznaczone naklejki'); }
 function copyStyleAll(){ const c = cur(); S.labels.forEach(L => STYLE_KEYS.forEach(k => L[k] = c[k])); changed(); toast('Wygląd skopiowany na wszystkie naklejki'); }
 function copyImgAll(){ const c = cur(); S.labels.forEach(L => { L.img = c.img; L.imgPos = c.imgPos; L.imgW = c.imgW; L.imgOp = c.imgOp; }); changed(); toast('Obrazek skopiowany na wszystkie naklejki'); }
 
