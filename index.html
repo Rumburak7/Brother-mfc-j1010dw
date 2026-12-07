@@ -135,6 +135,7 @@ details li{margin:3px 0}
     </div>
     <div class="row"><button onclick="calcScale()">🧮 Przelicz skalę</button></div>
   </div>
+  <div class="row"><button onclick="resetKorekta()">↺ Wyzeruj korektę (0 / 0 / 100% / 100%)</button></div>
   <p class="hint">Przesunięcie: minus = w lewo / w górę. Najpierw wydrukuj stronę testową na zwykłej kartce.</p>
   <div class="row"><button onclick="printTest()">📏 Drukuj stronę testową</button></div>
   <details>
@@ -228,7 +229,7 @@ details li{margin:3px 0}
 <div id="toast"></div>
 
 <script>
-const VER = 'v1.02';
+const VER = 'v1.03';
 document.getElementById('ver').textContent = VER;
 
 const PRESETS = {
@@ -441,6 +442,11 @@ function calcScale(){
   document.getElementById('measW').value = ''; document.getElementById('measH').value = '';
   fillSheet(); render(); save();
   toast(`Nowa skala: ${sh.kx}% × ${sh.ky}% – wydrukuj stronę testową jeszcze raz`);
+}
+
+function resetKorekta(){
+  Object.assign(S.sheet, {offX:0, offY:0, kx:100, ky:100});
+  fillSheet(); render(); save(); toast('Korekta wyzerowana');
 }
 
 /* ---------- panel ---------- */
