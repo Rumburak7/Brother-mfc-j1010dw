@@ -20,9 +20,14 @@ h2{font-size:15px;margin:16px 0 6px;color:#c0611a;border-bottom:1px solid #eee;p
 .grid2 label{display:flex;flex-direction:column;font-size:12px;color:#555}
 input[type=number]{width:80px}
 input,select,textarea,button{font:inherit}
-#linesEd .ln{display:flex;gap:4px;align-items:center;margin:4px 0}
+#linesEd .ln{border:1px solid #e3e3e3;border-radius:5px;padding:4px;margin:5px 0;background:#fcfcfc}
+#linesEd .r1,#linesEd .r2{display:flex;gap:4px;align-items:center}
+#linesEd .r2{margin-top:3px;font-size:12px;color:#555}
+#linesEd .r2 label{display:flex;align-items:center;gap:2px;white-space:nowrap}
+#linesEd .pk{flex:1;color:#777;font-size:12px}
 #linesEd .ln input[type=text]{flex:1;min-width:0}
-#linesEd .ln select{width:112px}
+#linesEd .r1 select{width:104px}
+#linesEd .r2 select{width:104px}
 #linesEd .ln input[type=color]{width:30px;height:28px;padding:1px}
 #linesEd .ln button{padding:3px 7px}
 #linesEd .ln button.bOn{background:#333;color:#fff;border-color:#333}
@@ -55,6 +60,7 @@ details li{margin:3px 0}
 #preview .sheet{zoom:var(--z,.6)}
 .scaler{position:absolute;width:210mm;height:297mm;transform-origin:105mm 148.5mm}
 .slot{position:absolute;overflow:hidden;cursor:pointer}
+.cutl{position:absolute;left:0;top:0;bottom:0;border-left:.2mm dashed #aaa;z-index:3}
 .outl .slot{outline:.3mm dashed #9ab}
 #preview .slot.sel{outline:.8mm solid #e67e22}
 .lab{position:absolute;inset:0;display:flex;align-items:center;gap:2mm;overflow:hidden;line-height:1.15}
@@ -64,6 +70,8 @@ details li{margin:3px 0}
 .lab .qr svg{width:100%;height:auto;display:block}
 .lab .bgimg{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;z-index:0}
 .lab .h1{font-size:1.5em;font-weight:bold}
+.lab .badge{display:inline-block;padding:0 .3em;border-radius:.15em;line-height:1.2}
+.lab .swatch{width:75%;height:.9em;margin:0 auto;border:.2mm solid #777;border-radius:.4mm}
 .lab .h2{font-size:1.2em;font-weight:bold}
 @media print{
   @page{size:A4;margin:0}
@@ -113,6 +121,8 @@ details li{margin:3px 0}
     <label>Odstęp poziomy [mm]<input type="number" step="0.1" data-s="gapX"></label>
     <label>Odstęp pionowy [mm]<input type="number" step="0.1" data-s="gapY"></label>
     <label>Zaokrąglenie rogów [mm]<input type="number" step="0.5" min="0" data-s="radius"></label>
+    <label>Podział naklejki<select data-s="split"><option value="1">cała naklejka</option><option value="2">na 2 części</option><option value="3">na 3 części</option><option value="4">na 4 części</option></select></label>
+    <label style="flex-direction:row;align-items:center;gap:6px;margin-top:14px"><input type="checkbox" id="cutChk"> drukuj linię cięcia</label>
   </div>
   <details>
     <summary>Jak zmierzyć arkusz?</summary>
@@ -236,11 +246,12 @@ details li{margin:3px 0}
 <div id="toast"></div>
 
 <script>
-const VER = 'v1.05';
+const VER = 'v1.06';
 document.getElementById('ver').textContent = VER;
 
 const PRESETS = {
-  L4744REV: {name:'Avery L4744REV – 96 × 50,8 mm, 10 szt.', w:96, h:50.8, cols:2, rows:5, top:21.5, left:6, gapX:6, gapY:0, radius:2},
+  L4744REV: {name:'Avery L4744REV – 96 × 50,8 mm, 10 szt.', w:96, h:50.8, cols:2, rows:5, top:21.5, left:6, gapX:6, gapY:0, radius:2, split:1},
+  L4744REV_2: {name:'Avery L4744REV – pół naklejki 48 × 50,8 mm, 20 szt.', w:96, h:50.8, cols:2, rows:5, top:21.5, left:6, gapX:6, gapY:0, radius:2, split:2},
   custom:   {name:'Własny (wpisz wymiary)'}
 };
 const FONTS = ['Arial','Verdana','Tahoma','Segoe UI','Trebuchet MS','Georgia','Times New Roman','Courier New','Comic Sans MS','Impact'];
@@ -255,7 +266,7 @@ function defLabel(){
 function defState(){
   const p = PRESETS.L4744REV;
   return {name:'naklejki', preset:'L4744REV',
-    sheet:{w:p.w,h:p.h,cols:p.cols,rows:p.rows,top:p.top,left:p.left,gapX:p.gapX,gapY:p.gapY,radius:p.radius,offX:0,offY:0,kx:100,ky:100},
+    sheet:{w:p.w,h:p.h,cols:p.cols,rows:p.rows,top:p.top,left:p.left,gapX:p.gapX,gapY:p.gapY,radius:p.radius,offX:0,offY:0,kx:100,ky:100,split:p.split||1,cut:true},
     start:1, labels:[defLabel()], sel:0, outl:true, printOutl:false, zoom:0.6};
 }
 
@@ -320,7 +331,15 @@ document.getElementById('fileOpen').onchange = e => {
   f.text().then(loadText); e.target.value = '';
 };
 function loadText(t){
-  try{ S = fixState(JSON.parse(t)); fillAll(); changed(); toast('Wczytano projekt: ' + S.name); }
+  try{
+    const o = JSON.parse(t);
+    const cal = {offX:S.sheet.offX, offY:S.sheet.offY, kx:S.sheet.kx, ky:S.sheet.ky};   // korekta drukarki zostaje
+    const pr = o.preset && PRESETS[o.preset];
+    S = fixState(o);
+    if(!o.sheet && pr && pr.w) ['w','h','cols','rows','top','left','gapX','gapY','radius','split'].forEach(x => S.sheet[x] = pr[x]);
+    Object.assign(S.sheet, cal);
+    fillAll(); changed(); toast('Wczytano projekt: ' + S.name);
+  }
   catch(e){ alert('To nie jest plik projektu naklejek.'); }
 }
 function newProj(){
@@ -331,7 +350,7 @@ function newProj(){
 }
 
 /* ---------- pomocnicze ---------- */
-const SIZES = [['xl','Bardzo duży',2],['h1','Duży',1.5],['h2','Średni',1.2],['n','Normalny',1],['s','Mały',0.8],['xs','Malutki',0.65]];
+const SIZES = [['xxl','Ogromny',3],['xl','Bardzo duży',2],['h1','Duży',1.5],['h2','Średni',1.2],['n','Normalny',1],['s','Mały',0.8],['xs','Malutki',0.65]];
 const SIZE_F = Object.fromEntries(SIZES.map(x => [x[0], x[2]]));
 function textToLines(t){
   return String(t).split('\n').map(x => {
@@ -360,8 +379,15 @@ function qrHTML(text, w){
 
 function txtHTML(L, n){
   return L.lines.map(ln => {
-    const st = `font-size:${SIZE_F[ln.sz] || 1}em;` + (ln.b ? 'font-weight:bold;' : '') + (ln.c ? `color:${ln.c};` : '');
-    return `<div style="${st}">${esc(fillVars(ln.t, n)) || '&nbsp;'}</div>`;
+    const f = SIZE_F[ln.sz] || 1;
+    if(ln.typ === 'pasek'){   // pasek koloru (próbka)
+      return `<div style="font-size:${f}em;margin:.15em 0"><div class="swatch" style="background:${ln.c || '#888888'}"></div></div>`;
+    }
+    const st = `font-size:${f}em;` + (ln.b ? 'font-weight:bold;' : '') + (ln.c ? `color:${ln.c};` : '');
+    const main = esc(fillVars(ln.t, n));
+    let inner = ln.bg ? `<span class="badge" style="background:${ln.bg}">${main || '&nbsp;'}</span>` : main;
+    if(ln.t2) inner += ` <span style="font-size:${(SIZE_F[ln.sz2] || 0.65) / f}em;font-weight:normal;color:${ln.c2 || '#666666'}">${esc(fillVars(ln.t2, n))}</span>`;
+    return `<div style="${st}">${inner || '&nbsp;'}</div>`;
   }).join('');
 }
 
@@ -380,9 +406,13 @@ function labHTML(L, n){
   return h + '</div>';
 }
 
+function splitN(){ return Math.max(1, S.sheet.split|0); }
+function perSheet(){ return S.sheet.cols * splitN() * S.sheet.rows; }
+// pozycja i szerokość pola k (przy podziale naklejki na części)
 function slotPos(k){
-  const sh = S.sheet, r = Math.floor(k / sh.cols), c = k % sh.cols;
-  return {x: sh.left + c*(sh.w + sh.gapX), y: sh.top + r*(sh.h + sh.gapY)};
+  const sh = S.sheet, sp = splitN(), cc = sh.cols * sp;
+  const r = Math.floor(k / cc), c = k % cc, pc = Math.floor(c / sp), sub = c % sp, w = sh.w / sp;
+  return {x: sh.left + pc*(sh.w + sh.gapX) + sub*w, y: sh.top + r*(sh.h + sh.gapY), w, sub};
 }
 
 /* ---------- podgląd ---------- */
@@ -390,7 +420,7 @@ function render(){
   const pv = document.getElementById('preview');
   pv.style.setProperty('--z', S.zoom);
   if(testMode){ pv.innerHTML = '<div class="pagehdr">Strona testowa</div>' + testPage(); return; }
-  const sh = S.sheet, per = sh.cols * sh.rows;
+  const sh = S.sheet, per = perSheet(), sp = splitN();
   const list = [];
   S.labels.forEach((L, i) => { const c = Math.max(0, L.copies|0); for(let k = 0; k < c; k++) list.push({li:i, n:k+1}); });
   const start = Math.min(Math.max(1, S.start), per) - 1;
@@ -402,9 +432,11 @@ function render(){
     for(let k = 0; k < per; k++){
       const g = p*per + k, idx = g - start;
       const it = (idx >= 0 && idx < list.length) ? list[idx] : null;
-      const {x, y} = slotPos(k);
+      const {x, y, w, sub} = slotPos(k);
+      const rad = sp > 1 ? (sub === 0 ? `${sh.radius}mm 0 0 ${sh.radius}mm` : (sub === sp-1 ? `0 ${sh.radius}mm ${sh.radius}mm 0` : '0')) : sh.radius + 'mm';
+      const cut = (sp > 1 && sub > 0 && S.sheet.cut) ? `<div class="cutl"></div>` : '';
       h += `<div class="slot${it && it.li === S.sel ? ' sel' : ''}" data-li="${it ? it.li : -1}" ` +
-           `style="left:${x}mm;top:${y}mm;width:${sh.w}mm;height:${sh.h}mm;border-radius:${sh.radius}mm">` +
+           `style="left:${x}mm;top:${y}mm;width:${w}mm;height:${sh.h}mm;border-radius:${rad}">` + cut +
            (it ? labHTML(S.labels[it.li], it.n) : '') + '</div>';
     }
     h += '</div></div>';
@@ -425,6 +457,7 @@ function testPage(){
     const x = sh.left + c*(sh.w + sh.gapX), y = sh.top + r*(sh.h + sh.gapY);
     const cx = x + sh.w/2, cy = y + sh.h/2;
     s += `<rect x="${x}" y="${y}" width="${sh.w}" height="${sh.h}" rx="${sh.radius}" fill="none" stroke="#000" stroke-width="0.2"/>`;
+    for(let q = 1; q < splitN(); q++){ const lx2 = x + q*sh.w/splitN(); s += `<line x1="${lx2}" y1="${y}" x2="${lx2}" y2="${y+sh.h}" stroke="#888" stroke-width="0.2" stroke-dasharray="1.5 1"/>`; }
     s += `<line x1="${cx-4}" y1="${cy}" x2="${cx+4}" y2="${cy}" stroke="#000" stroke-width="0.2"/><line x1="${cx}" y1="${cy-4}" x2="${cx}" y2="${cy+4}" stroke="#000" stroke-width="0.2"/>`;
     s += `<text x="${x+2}" y="${y+5}" font-size="4">${k+1}</text>`;
   }
@@ -472,7 +505,7 @@ function resetKorekta(){
 /* ---------- panel ---------- */
 function renderList(){
   document.getElementById('list').innerHTML = S.labels.map((L, i) => {
-    const first = ((L.lines.find(x => x.t.trim()) || {}).t || '') || (L.qr ? 'QR: ' + L.qr : (L.img ? '(obrazek)' : '(pusta)'));
+    const first = L.lines.filter(x => x.typ !== 'pasek').map(x => [x.t, x.t2].filter(Boolean).join(' ')).filter(x => x.trim()).join(' · ') || (L.qr ? 'QR: ' + L.qr : (L.img ? '(obrazek)' : '(pusta)'));
     return `<div class="it${i === S.sel ? ' on' : ''}" data-i="${i}"><span class="nr">${i+1}.</span>` +
            `<span class="nm">${esc(first)}</span><input type="number" min="0" max="999" value="${L.copies}" data-copies="${i}" title="ile sztuk"> szt.</div>`;
   }).join('');
@@ -488,9 +521,9 @@ document.getElementById('list').addEventListener('input', e => {
 });
 
 function renderStart(){
-  const sh = S.sheet, per = sh.cols * sh.rows, g = document.getElementById('startGrid');
+  const sh = S.sheet, per = perSheet(), g = document.getElementById('startGrid');
   if(S.start > per) S.start = 1;
-  g.style.gridTemplateColumns = `repeat(${sh.cols}, auto)`;
+  g.style.gridTemplateColumns = `repeat(${sh.cols * splitN()}, auto)`;
   let h = '';
   for(let k = 1; k <= per; k++) h += `<div data-k="${k}" class="${k < S.start ? 'used' : (k === S.start ? 'st' : '')}">${k}</div>`;
   g.innerHTML = h;
@@ -501,14 +534,25 @@ document.getElementById('startGrid').addEventListener('click', e => {
 
 function renderLinesEd(){
   const L = cur();
-  document.getElementById('linesEd').innerHTML = L.lines.map((ln, i) =>
-    `<div class="ln" data-i="${i}">` +
-    `<input type="text" data-lf="t" value="${esc(ln.t)}" placeholder="tekst linii">` +
-    `<select data-lf="sz">${SIZES.map(z => `<option value="${z[0]}"${z[0] === ln.sz ? ' selected' : ''}>${z[1]}</option>`).join('')}</select>` +
-    `<button data-la="b" class="${ln.b ? 'bOn' : ''}" title="pogrubienie"><b>B</b></button>` +
-    `<input type="color" data-lf="c" value="${ln.c || L.color}" title="kolor tej linii">` +
-    `<button data-la="up" title="w górę">▲</button><button data-la="down" title="w dół">▼</button><button data-la="del" title="usuń linię">✖</button>` +
-    `</div>`).join('');
+  document.getElementById('linesEd').innerHTML = L.lines.map((ln, i) => {
+    const pasek = ln.typ === 'pasek';
+    return `<div class="ln" data-i="${i}">` +
+    `<div class="r1">` +
+      (pasek ? `<span class="pk">▬ pasek koloru →</span>` : `<input type="text" data-lf="t" value="${esc(ln.t)}" placeholder="tekst linii ${i+1}">`) +
+      `<select data-lf="sz" title="wielkość">${SIZES.map(z => `<option value="${z[0]}"${z[0] === ln.sz ? ' selected' : ''}>${z[1]}</option>`).join('')}</select>` +
+      (pasek ? '' : `<button data-la="b" class="${ln.b ? 'bOn' : ''}" title="pogrubienie"><b>B</b></button>`) +
+      `<input type="color" data-lf="c" value="${ln.c || (pasek ? '#888888' : L.color)}" title="${pasek ? 'kolor paska' : 'kolor tekstu'}">` +
+      `<button data-la="up" title="w górę">▲</button><button data-la="down" title="w dół">▼</button><button data-la="del" title="usuń linię">✖</button>` +
+    `</div>` +
+    `<div class="r2">` +
+      `<select data-lf="typ" title="rodzaj linii"><option value="">Tekst</option><option value="pasek"${pasek ? ' selected' : ''}>Pasek koloru</option></select>` +
+      (pasek ? '' :
+      `<label title="kolorowe tło pod tekstem (jak plakietka)"><input type="checkbox" data-la="bgOn"${ln.bg ? ' checked' : ''}> tło</label>` +
+      `<input type="color" data-lf="bg" value="${ln.bg || '#f47c20'}" title="kolor tła"${ln.bg ? '' : ' disabled'}>` +
+      `<input type="text" data-lf="t2" value="${esc(ln.t2 || '')}" placeholder="dopisek (mały, obok)" title="mały tekst w tej samej linii">` +
+      `<input type="color" data-lf="c2" value="${ln.c2 || '#666666'}" title="kolor dopisku">`) +
+    `</div></div>`;
+  }).join('');
 }
 function addLine(){ cur().lines.push({t:'', sz:'n', b:false, c:''}); renderLinesEd(); changed();
   const ins = document.querySelectorAll('#linesEd input[type=text]'); ins[ins.length-1].focus(); }
@@ -517,9 +561,16 @@ document.getElementById('linesEd').addEventListener('input', e => {
   const i = +e.target.closest('.ln').dataset.i;
   cur().lines[i][f] = e.target.value;
   if(f === 't') renderList();
+  if(f === 'typ') renderLinesEd();
   render(); save();
 });
 document.getElementById('linesEd').addEventListener('click', e => {
+  if(e.target.dataset.la === 'bgOn'){
+    const L = cur(), i = +e.target.closest('.ln').dataset.i, ln = L.lines[i];
+    ln.bg = e.target.checked ? (e.target.closest('.ln').querySelector('[data-lf=bg]').value || '#f47c20') : '';
+    if(e.target.checked && !ln.c) ln.c = '#ffffff';
+    renderLinesEd(); changed(); return;
+  }
   const b = e.target.closest('button'); if(!b) return;
   const L = cur(), i = +b.closest('.ln').dataset.i, a = b.dataset.la;
   if(a === 'b') L.lines[i].b = !L.lines[i].b;
@@ -546,6 +597,7 @@ function fillEditor(){
 }
 function fillSheet(){
   document.querySelectorAll('[data-s]').forEach(el => el.value = S.sheet[el.dataset.s]);
+  document.getElementById('cutChk').checked = !!S.sheet.cut;
   document.getElementById('preset').value = S.preset;
 }
 function fillAll(){
@@ -567,19 +619,20 @@ document.getElementById('panel').addEventListener('input', e => {
     render(); save();
   } else if(el.dataset.s){
     const v = parseFloat(el.value); if(isNaN(v)) return;
-    S.sheet[el.dataset.s] = (el.dataset.s === 'cols' || el.dataset.s === 'rows') ? Math.max(1, Math.round(v)) : v;
-    if(!['offX','offY','kx','ky'].includes(el.dataset.s)){ S.preset = 'custom'; document.getElementById('preset').value = 'custom'; }
+    S.sheet[el.dataset.s] = (el.dataset.s === 'cols' || el.dataset.s === 'rows' || el.dataset.s === 'split') ? Math.max(1, Math.round(v)) : v;
+    if(!['offX','offY','kx','ky','split'].includes(el.dataset.s)){ S.preset = 'custom'; document.getElementById('preset').value = 'custom'; }
     renderStart(); render(); save();
   }
 });
 document.getElementById('zoom').oninput = e => { S.zoom = +e.target.value; document.getElementById('preview').style.setProperty('--z', S.zoom); save(); };
+document.getElementById('cutChk').onchange = e => { S.sheet.cut = e.target.checked; render(); save(); };
 document.getElementById('outl').onchange = e => { S.outl = e.target.checked; render(); save(); };
 document.getElementById('printOutl').onchange = e => { S.printOutl = e.target.checked; render(); save(); };
 
 function applyPreset(k){
   S.preset = k;
   const p = PRESETS[k];
-  if(p && p.w){ ['w','h','cols','rows','top','left','gapX','gapY','radius'].forEach(x => S.sheet[x] = p[x]); }
+  if(p && p.w){ ['w','h','cols','rows','top','left','gapX','gapY','radius','split'].forEach(x => S.sheet[x] = p[x]); }
   fillSheet(); renderStart(); render(); save();
 }
 
