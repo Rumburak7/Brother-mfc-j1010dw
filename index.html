@@ -20,6 +20,12 @@ h2{font-size:15px;margin:16px 0 6px;color:#c0611a;border-bottom:1px solid #eee;p
 .grid2 label{display:flex;flex-direction:column;font-size:12px;color:#555}
 input[type=number]{width:80px}
 input,select,textarea,button{font:inherit}
+#linesEd .ln{display:flex;gap:4px;align-items:center;margin:4px 0}
+#linesEd .ln input[type=text]{flex:1;min-width:0}
+#linesEd .ln select{width:112px}
+#linesEd .ln input[type=color]{width:30px;height:28px;padding:1px}
+#linesEd .ln button{padding:3px 7px}
+#linesEd .ln button.bOn{background:#333;color:#fff;border-color:#333}
 input[type=number],input[type=text],select,textarea{padding:3px 5px;border:1px solid #bbb;border-radius:4px}
 textarea{width:100%;min-height:90px;resize:vertical;font-family:Consolas,monospace}
 button{padding:5px 10px;border:1px solid #999;border-radius:5px;background:#f4f4f4;cursor:pointer}
@@ -165,11 +171,12 @@ details li{margin:3px 0}
   <p class="hint">Liczba po prawej = ile sztuk tej naklejki wydrukować.</p>
 
   <h2>5. Edycja zaznaczonej naklejki</h2>
-  <label class="hint">Tekst (linia zaczynająca się od <b>#&nbsp;</b> = duży nagłówek, <b>##&nbsp;</b> = średni; <b>{n}</b> = kolejny numer, <b>{data}</b> = dzisiejsza data)</label>
-  <textarea data-k="text"></textarea>
+  <label class="hint">Linie tekstu – każda linia ma swoją wielkość, pogrubienie i kolor.<br>W tekście możesz wpisać <b>{n}</b> = kolejny numer, <b>{data}</b> = dzisiejsza data.</label>
+  <div id="linesEd"></div>
+  <div class="row"><button onclick="addLine()">➕ Dodaj linię</button></div>
   <div class="grid2">
     <label>Czcionka<select data-k="font" id="fontSel"></select></label>
-    <label>Wielkość [pt]<input type="number" min="4" max="120" step="0.5" data-k="size"></label>
+    <label>Wielkość „Normalny” [pt]<input type="number" min="4" max="120" step="0.5" data-k="size"></label>
     <label>Wyrównanie<select data-k="align"><option value="left">do lewej</option><option value="center">do środka</option><option value="right">do prawej</option></select></label>
     <label>Pionowo<select data-k="valign"><option value="flex-start">u góry</option><option value="center">środek</option><option value="flex-end">na dole</option></select></label>
     <label>Kolor tekstu<input type="color" data-k="color"></label>
@@ -229,7 +236,7 @@ details li{margin:3px 0}
 <div id="toast"></div>
 
 <script>
-const VER = 'v1.04';
+const VER = 'v1.05';
 document.getElementById('ver').textContent = VER;
 
 const PRESETS = {
@@ -241,7 +248,7 @@ const STYLE_KEYS = ['font','size','bold','align','valign','color','bg','border',
 const STORE = 'naklejki_v1';
 
 function defLabel(){
-  return {copies:1, text:'# Nagłówek\nDruga linia', font:'Arial', size:14, bold:false, align:'center', valign:'center',
+  return {copies:1, lines:[{t:'Nagłówek',sz:'h1',b:true,c:''},{t:'Druga linia',sz:'n',b:false,c:''}], font:'Arial', size:14, bold:false, align:'center', valign:'center',
     color:'#000000', bg:'#ffffff', border:false, borderColor:'#000000', borderW:0.5, pad:3,
     img:null, imgPos:'left', imgW:35, imgOp:100, qr:'', qrPos:'right', qrW:30};
 }
@@ -264,7 +271,12 @@ function fixState(o){
   const d = defState();
   o = Object.assign(d, o);
   o.sheet = Object.assign(defState().sheet, o.sheet);
-  o.labels = (o.labels && o.labels.length ? o.labels : [defLabel()]).map(l => Object.assign(defLabel(), l));
+  o.labels = (o.labels && o.labels.length ? o.labels : [defLabel()]).map(l => {
+    const L = Object.assign(defLabel(), l);
+    if(!l.lines && typeof l.text === 'string') L.lines = textToLines(l.text);
+    delete L.text;
+    return L;
+  });
   if(o.sel >= o.labels.length) o.sel = 0;
   return o;
 }
@@ -319,6 +331,15 @@ function newProj(){
 }
 
 /* ---------- pomocnicze ---------- */
+const SIZES = [['xl','Bardzo duży',2],['h1','Duży',1.5],['h2','Średni',1.2],['n','Normalny',1],['s','Mały',0.8],['xs','Malutki',0.65]];
+const SIZE_F = Object.fromEntries(SIZES.map(x => [x[0], x[2]]));
+function textToLines(t){
+  return String(t).split('\n').map(x => {
+    if(x.startsWith('## ')) return {t:x.slice(3), sz:'h2', b:true, c:''};
+    if(x.startsWith('# '))  return {t:x.slice(2), sz:'h1', b:true, c:''};
+    return {t:x, sz:'n', b:false, c:''};
+  });
+}
 const cur = () => S.labels[S.sel];
 const esc = s => String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
 function today(){ const d = new Date(); return String(d.getDate()).padStart(2,'0') + '.' + String(d.getMonth()+1).padStart(2,'0') + '.' + d.getFullYear(); }
@@ -338,10 +359,9 @@ function qrHTML(text, w){
 }
 
 function txtHTML(L, n){
-  return fillVars(L.text, n).split('\n').map(line => {
-    if(line.startsWith('## ')) return `<div class="h2">${esc(line.slice(3)) || '&nbsp;'}</div>`;
-    if(line.startsWith('# '))  return `<div class="h1">${esc(line.slice(2)) || '&nbsp;'}</div>`;
-    return `<div>${esc(line) || '&nbsp;'}</div>`;
+  return L.lines.map(ln => {
+    const st = `font-size:${SIZE_F[ln.sz] || 1}em;` + (ln.b ? 'font-weight:bold;' : '') + (ln.c ? `color:${ln.c};` : '');
+    return `<div style="${st}">${esc(fillVars(ln.t, n)) || '&nbsp;'}</div>`;
   }).join('');
 }
 
@@ -452,7 +472,7 @@ function resetKorekta(){
 /* ---------- panel ---------- */
 function renderList(){
   document.getElementById('list').innerHTML = S.labels.map((L, i) => {
-    const first = (L.text.split('\n')[0] || '').replace(/^#+ /, '') || (L.qr ? 'QR: ' + L.qr : (L.img ? '(obrazek)' : '(pusta)'));
+    const first = ((L.lines.find(x => x.t.trim()) || {}).t || '') || (L.qr ? 'QR: ' + L.qr : (L.img ? '(obrazek)' : '(pusta)'));
     return `<div class="it${i === S.sel ? ' on' : ''}" data-i="${i}"><span class="nr">${i+1}.</span>` +
            `<span class="nm">${esc(first)}</span><input type="number" min="0" max="999" value="${L.copies}" data-copies="${i}" title="ile sztuk"> szt.</div>`;
   }).join('');
@@ -479,7 +499,45 @@ document.getElementById('startGrid').addEventListener('click', e => {
   const k = e.target.dataset.k; if(!k) return; S.start = +k; renderStart(); render(); save();
 });
 
+function renderLinesEd(){
+  const L = cur();
+  document.getElementById('linesEd').innerHTML = L.lines.map((ln, i) =>
+    `<div class="ln" data-i="${i}">` +
+    `<input type="text" data-lf="t" value="${esc(ln.t)}" placeholder="tekst linii">` +
+    `<select data-lf="sz">${SIZES.map(z => `<option value="${z[0]}"${z[0] === ln.sz ? ' selected' : ''}>${z[1]}</option>`).join('')}</select>` +
+    `<button data-la="b" class="${ln.b ? 'bOn' : ''}" title="pogrubienie"><b>B</b></button>` +
+    `<input type="color" data-lf="c" value="${ln.c || L.color}" title="kolor tej linii">` +
+    `<button data-la="up" title="w górę">▲</button><button data-la="down" title="w dół">▼</button><button data-la="del" title="usuń linię">✖</button>` +
+    `</div>`).join('');
+}
+function addLine(){ cur().lines.push({t:'', sz:'n', b:false, c:''}); renderLinesEd(); changed();
+  const ins = document.querySelectorAll('#linesEd input[type=text]'); ins[ins.length-1].focus(); }
+document.getElementById('linesEd').addEventListener('input', e => {
+  const f = e.target.dataset.lf; if(!f) return;
+  const i = +e.target.closest('.ln').dataset.i;
+  cur().lines[i][f] = e.target.value;
+  if(f === 't') renderList();
+  render(); save();
+});
+document.getElementById('linesEd').addEventListener('click', e => {
+  const b = e.target.closest('button'); if(!b) return;
+  const L = cur(), i = +b.closest('.ln').dataset.i, a = b.dataset.la;
+  if(a === 'b') L.lines[i].b = !L.lines[i].b;
+  else if(a === 'del'){ L.lines.splice(i, 1); if(!L.lines.length) L.lines.push({t:'', sz:'n', b:false, c:''}); }
+  else { const j = a === 'up' ? i - 1 : i + 1; if(j < 0 || j >= L.lines.length) return; [L.lines[i], L.lines[j]] = [L.lines[j], L.lines[i]]; }
+  renderLinesEd(); changed();
+});
+document.getElementById('linesEd').addEventListener('keydown', e => {
+  if(e.key === 'Enter' && e.target.dataset.lf === 't'){
+    e.preventDefault();
+    const i = +e.target.closest('.ln').dataset.i;
+    cur().lines.splice(i + 1, 0, {t:'', sz:'n', b:false, c:''}); renderLinesEd(); changed();
+    document.querySelectorAll('#linesEd input[type=text]')[i + 1].focus();
+  }
+});
+
 function fillEditor(){
+  renderLinesEd();
   const L = cur();
   document.querySelectorAll('[data-k]').forEach(el => {
     const v = L[el.dataset.k];
@@ -505,7 +563,7 @@ document.getElementById('panel').addEventListener('input', e => {
     let v = el.type === 'checkbox' ? el.checked : el.value;
     if(el.type === 'number'){ v = parseFloat(v); if(isNaN(v)) return; }
     cur()[el.dataset.k] = v;
-    if(el.dataset.k === 'text' || el.dataset.k === 'qr') renderList();
+    if(el.dataset.k === 'qr') renderList();
     render(); save();
   } else if(el.dataset.s){
     const v = parseFloat(el.value); if(isNaN(v)) return;
@@ -525,7 +583,7 @@ function applyPreset(k){
   fillSheet(); renderStart(); render(); save();
 }
 
-function addLabel(){ const n = defLabel(); STYLE_KEYS.forEach(k => n[k] = cur()[k]); n.text = ''; S.labels.push(n); S.sel = S.labels.length - 1; fillEditor(); changed(); }
+function addLabel(){ const n = defLabel(); STYLE_KEYS.forEach(k => n[k] = cur()[k]); n.lines = [{t:'',sz:'n',b:false,c:''}]; S.labels.push(n); S.sel = S.labels.length - 1; fillEditor(); changed(); }
 function dupLabel(){ S.labels.splice(S.sel + 1, 0, JSON.parse(JSON.stringify(cur()))); S.sel++; fillEditor(); changed(); }
 function delLabel(){
   if(S.labels.length === 1){ S.labels[0] = defLabel(); }
