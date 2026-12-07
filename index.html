@@ -83,8 +83,12 @@ details li{margin:3px 0}
     <button onclick="newProj()">📄 Nowy</button>
     <button onclick="openProj()">📂 Otwórz</button>
     <button onclick="saveProj()">💾 Zapisz</button>
-    <button class="big" onclick="doPrint()">🖨️ Drukuj</button>
   </div>
+  <div class="row">
+    <button class="big" onclick="doPrint()">🖨️ Drukuj naklejki</button>
+    <button class="big" style="background:#c0392b;border-color:#922b21" onclick="printTest()">📏 Strona testowa</button>
+  </div>
+  <p class="hint">Przerywane ramki są tylko na ekranie – na naklejkach się nie drukują. Do sprawdzenia drukarki użyj „📏 Strona testowa” (na zwykłej kartce).</p>
   <div class="row"><label>Nazwa projektu</label><input type="text" id="projName" style="flex:1" oninput="S.name=this.value;save()"></div>
   <input type="file" id="fileOpen" accept=".json" style="display:none">
 
@@ -211,7 +215,7 @@ details li{margin:3px 0}
 <div id="toast"></div>
 
 <script>
-const VER = 'v1.00';
+const VER = 'v1.01';
 document.getElementById('ver').textContent = VER;
 
 const PRESETS = {
